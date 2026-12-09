@@ -151,10 +151,15 @@ def show_main_menu() -> str:
         ),
     ]
 
-    for code, title, desc in menu_items:
+    print_section("Deskripsi Fitur")
+    for code, _title, desc in menu_items:
+        color = Color.YELLOW if code == "0" else Color.CYAN
+        print(f"  {color}[{code}]{Color.RESET} {Color.DIM}{desc}{Color.RESET}")
+
+    print_section("Pilihan Menu")
+    for code, title, _desc in menu_items:
         color = Color.YELLOW if code == "0" else Color.CYAN
         print(f"  {color}{Color.BOLD}[{code}]{Color.RESET} {Color.BOLD}{title}{Color.RESET}")
-        print(f"      {Color.DIM}{desc}{Color.RESET}")
 
     print()
     while True:
