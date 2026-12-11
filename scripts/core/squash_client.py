@@ -295,3 +295,163 @@ def save_iteration_ids_csv(
             w.writerow([iid])
     print_info(f"Daftar Iteration ID disimpan ke: {path}")
     return path
+
+
+# =============================================================================
+# EXECUTION & STEP STATUS HELPERS
+# =============================================================================
+def get_last_execution_id(
+    session: requests.Session,
+    base_url: str,
+    test_plan_item_id: int | str,
+) -> int | None:
+    """Ambil ID execution terakhir yang sudah ada pada TestPlanItem_ID."""
+    refresh_xsrf(session)
+    url = f"{base_url}/api/rest/latest/test-plan-items/{test_plan_item_id}/executions"
+    resp = session.get(url, timeout=30)
+    if resp.status_code == 200:
+        data = resp.json() or {}
+        execs = data.get("_embedded", {}).get("executions", [])
+        if isinstance(execs, list) and execs:
+            sorted_execs = sorted(execs, key=lambda x: int(x.get("id") or 0))
+            last_id = sorted_execs[-1].get("id")
+            if last_id is not None:
+                return int(last_id)
+    return None
+
+
+def create_execution_via_rest(
+    session: requests.Session,
+    base_url: str,
+    test_plan_item_id: int | str,
+) -> int:
+    """Buat execution baru via SquashTM REST API dan kembalikan ID-nya."""
+    refresh_xsrf(session)
+    url = f"{base_url}/api/rest/latest/test-plan-items/{test_plan_item_id}/executions"
+    resp = session.post(url, json={"_type": "execution"}, timeout=30)
+    if resp.status_code not in (200, 201):
+        raise RuntimeError(
+            f"Gagal membuat execution via REST API untuk TPI {test_plan_item_id} "
+            f"(HTTP {resp.status_code}): {resp.text[:200]}"
+        )
+    data = resp.json() or {}
+    exec_id = data.get("id")
+    if exec_id is None:
+        raise RuntimeError(
+            f"Response REST API pembuatan execution untuk TPI {test_plan_item_id} tidak mengandung 'id'."
+        )
+    return int(exec_id)
+
+
+def update_execution_detail(
+    session: requests.Session,
+    base_url: str,
+    test_plan_item_id: int | str,
+    status: str,
+) -> dict[str, Any]:
+    """
+    Buat atau ambil execution untuk TestPlanItem_ID, update seluruh execution_steps
+    ke `status`, lalu PATCH execution_status pada execution utama.
+    """
+    status_norm = str(status).strip().upper()
+    exec_id: int | None = None
+
+    # 1. Ambil / Buat Execution ID
+    if status_norm == "RUNNING":
+        exec_id = get_last_execution_id(session, base_url, test_plan_item_id)
+        if not exec_id:
+            exec_id = create_execution_via_rest(session, base_url, test_plan_item_id)
+    else:
+        refresh_xsrf(session)
+        res_new = session.post(
+            f"{base_url}/backend/test-plan-item/{test_plan_item_id}/new-manual-execution",
+            json={},
+            timeout=30,
+        )
+        if res_new.status_code in (200, 201):
+            try:
+                body = res_new.json()
+            except ValueError:
+                body = None
+
+            if isinstance(body, dict):
+                raw_id = body.get("id") or body.get("executionId")
+            elif isinstance(body, int) and not isinstance(body, bool):
+                raw_id = body
+            else:
+                raw_id = None
+
+            exec_id = int(raw_id) if raw_id is not None else None
+            if not exec_id:
+                exec_id = get_last_execution_id(session, base_url, test_plan_item_id)
+        else:
+            print_warn(
+                f"  new-manual-execution mengembalikan HTTP {res_new.status_code} "
+                f"untuk TPI {test_plan_item_id}, fallback ke REST API..."
+            )
+            exec_id = create_execution_via_rest(session, base_url, test_plan_item_id)
+
+    if not exec_id:
+        raise RuntimeError(
+            f"Gagal mendapatkan execution ID untuk TestPlanItem {test_plan_item_id}"
+        )
+
+    # 2. Update Semua Step
+    refresh_xsrf(session)
+    res_exec = session.get(f"{base_url}/api/rest/latest/executions/{exec_id}", timeout=30)
+    updated_steps_count = 0
+    total_steps_count = 0
+    step_errors: list[str] = []
+
+    if res_exec.status_code == 200:
+        exec_data = res_exec.json() or {}
+        steps = exec_data.get("execution_steps") or []
+        total_steps_count = len(steps)
+
+        for step in steps:
+            step_id = step.get("id")
+            if not step_id:
+                continue
+
+            refresh_xsrf(session)
+            res_step = session.post(
+                f"{base_url}/backend/execution-step/{step_id}/status",
+                params={"executionId": exec_id},
+                json={"executionStatus": status_norm},
+                timeout=30,
+            )
+            if res_step.status_code in (200, 201, 204):
+                updated_steps_count += 1
+            else:
+                step_errors.append(f"step {step_id}: HTTP {res_step.status_code}")
+
+        if step_errors:
+            print_warn(
+                f"  Beberapa step gagal diupdate pada Execution {exec_id}: "
+                f"{', '.join(step_errors)}"
+            )
+    else:
+        print_warn(
+            f"  Gagal mengambil daftar execution_steps untuk Execution {exec_id} "
+            f"(HTTP {res_exec.status_code})"
+        )
+
+    # 3. Update Status Execution Utama
+    refresh_xsrf(session)
+    res_patch = session.patch(
+        f"{base_url}/api/rest/latest/executions/{exec_id}",
+        json={"_type": "execution", "execution_status": status_norm},
+        timeout=30,
+    )
+    if res_patch.status_code not in (200, 201):
+        raise RuntimeError(
+            f"Gagal PATCH execution {exec_id} (HTTP {res_patch.status_code}): "
+            f"{res_patch.text[:200]}"
+        )
+
+    return {
+        "exec_id": exec_id,
+        "updated_steps_count": updated_steps_count,
+        "total_steps_count": total_steps_count,
+        "step_errors": step_errors,
+    }

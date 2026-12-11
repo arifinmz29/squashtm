@@ -224,26 +224,27 @@ Mengupdate nilai Custom Field pada Test Case di SquashTM secara massal berdasark
 ---
 
 ### Fitur 5: Update Status Test Run Multi-Iteration V1 (`scripts/update_status_test_run_sqtm_multi.py`)
-Melakukan mass-update status eksekusi Test Run di berbagai Iteration sekaligus menggunakan daftar Test Case ID di **Kolom A** Google Sheet ke **satu status target** yang sama (mis. `SUCCESS`).
+Mengupdate status eksekusi Test Run di berbagai Iteration secara detail per execution dan per step menggunakan daftar Test Case ID di **Kolom A** Google Sheet ke **satu status target** yang sama (mis. `SUCCESS`). Untuk setiap item yang cocok, script membuat/mengambil execution, mengupdate seluruh `execution_steps` ke status target, lalu melakukan PATCH pada `execution_status` utama.
 
 - **Variabel Interaktif**:
   - **Penentuan Iteration**: Berdasarkan `Campaign ID` atau input manual daftar `Iteration ID`.
   - **Spreadsheet Name** & **Worksheet Name** (default: `Success Test IDs`).
-  - **Target Execution Status**: `SUCCESS`, `FAILURE`, `UNTESTABLE`, atau `BLOCKED`.
-  - **Batch Size**: Jumlah item per panggilan API mass-update (default: `20`).
+  - **Target Execution Status**: `SUCCESS`, `FAILURE`, `UNTESTABLE`, `BLOCKED`, atau `RUNNING`.
+  - **Delay**: Jeda waktu antar update item (default: `0.2` detik).
 - **Output Mapping CSV**: `data_files/csv/test_id_from_iterations_multi.csv`
 - **Contoh Eksekusi via CLI Flags**:
   ```bash
   python3 scripts/update_status_test_run_sqtm_multi.py \
     --campaign-id 31558 \
     --sheet-name "Success Test IDs" \
-    --status SUCCESS
+    --status SUCCESS \
+    --delay 0.2
   ```
 
 ---
 
 ### Fitur 6: Update Status Test Run Multi-Iteration V2 (`scripts/update_status_test_run_sqtm_multi_v2.py`)
-Versi lanjutan untuk mass-update status Test Run lintas Iteration yang membaca kolom ID dan kolom Status secara dinamis dari Google Sheet, lalu memetakan nilainya menjadi `SUCCESS` atau `FAILURE`.
+Versi lanjutan untuk update status Test Run lintas Iteration per execution dan per step yang membaca kolom ID dan kolom Status secara dinamis dari Google Sheet, memetakan nilainya menjadi `SUCCESS` atau `FAILURE`, membuat/mengambil execution, mengupdate tiap `execution_steps`, lalu melakukan PATCH `execution_status` utama.
 
 - **Aturan Pemetaan Status**:
   - `PASS`, `Pass AT Without Adjustment`, `Pass AT With Adjustment`, `Pass Manual Testing` $\rightarrow$ **`SUCCESS`**
@@ -255,6 +256,7 @@ Versi lanjutan untuk mass-update status Test Run lintas Iteration yang membaca k
   - **Header Kolom Test Case ID** (default: `tc_test_id`).
   - **Header Kolom Status**: Pilihan `Status Rerun`, `tr_test_result`, atau custom.
   - **Skip Status Kosong**: `Ya` / `Tidak`.
+  - **Delay**: Jeda waktu antar update item (default: `0.2` detik).
 - **Output Mapping CSV**: `data_files/csv/test_id_from_iterations_multi_v2.csv`
 - **Contoh Eksekusi via CLI Flags**:
   ```bash
@@ -262,7 +264,8 @@ Versi lanjutan untuk mass-update status Test Run lintas Iteration yang membaca k
     --campaign-id 47022 \
     --sheet-name "Run_Manual_20261008" \
     --header-test-id "tc_test_id" \
-    --header-status "Status Rerun"
+    --header-status "Status Rerun" \
+    --delay 0.2
   ```
 
 ---

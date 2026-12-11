@@ -127,12 +127,12 @@ def show_main_menu() -> str:
         (
             "5",
             "Update Status Test Run Multi-Iteration (V1 - Single Status)",
-            "Mass-update satu status (mis: SUCCESS) dari daftar TC ID di Kolom A Google Sheet",
+            "Update status eksekusi per step (satu status, mis: SUCCESS) dari Kolom A Google Sheet",
         ),
         (
             "6",
             "Update Status Test Run Multi-Iteration (V2 - Dynamic Mapping)",
-            "Mass-update status berdasarkan pemetaan kolom ID & Status Rerun di Google Sheet",
+            "Update status eksekusi per step berdasarkan pemetaan kolom ID & Status di Google Sheet",
         ),
         (
             "7",
@@ -159,7 +159,7 @@ def show_main_menu() -> str:
     print_section("Pilihan Menu")
     for code, title, _desc in menu_items:
         color = Color.YELLOW if code == "0" else Color.CYAN
-        print(f"  {color}{Color.BOLD}[{code}]{Color.RESET} {Color.BOLD}{title}{Color.RESET}")
+        print(f"  {color}[{code}]{Color.RESET} {title}")
 
     print()
     while True:

@@ -8,7 +8,8 @@ Alur Proses:
   3. Membaca kolom `HEADER_TEST_ID` (mis: `tc_test_id`) dan `HEADER_STATUS` (mis: `Status Rerun` atau `tr_test_result`)
      dari Google Sheet, mendeteksi distribusi nilai, dan memetakan status ke `SUCCESS` atau `FAILURE`.
   4. Mengambil Test Plan dari seluruh Iteration dan menyimpannya ke `data_files/csv/test_id_from_iterations_multi_v2.csv`.
-  5. Melakukan mass-update secara berkelompok (`SUCCESS` dan `FAILURE`) ke SquashTM.
+  5. Untuk setiap Test Plan Item yang cocok: membuat/mengambil execution, mengupdate seluruh
+     execution step sesuai status (`SUCCESS` atau `FAILURE`), lalu PATCH status execution utama.
 """
 
 from __future__ import annotations
@@ -38,6 +39,7 @@ from scripts.core.cli import (
     print_warn,
     prompt_bool,
     prompt_choice,
+    prompt_float,
     prompt_int,
     prompt_int_list,
     prompt_text,
@@ -50,6 +52,7 @@ from scripts.core.squash_client import (
     get_squash_session,
     refresh_xsrf,
     save_iteration_ids_csv,
+    update_execution_detail,
 )
 
 DEFAULT_CAMPAIGN_ID = 47022
@@ -59,6 +62,7 @@ DEFAULT_SHEET_NAME = "Run_Manual_20261008"
 DEFAULT_HEADER_TEST_ID = "tc_test_id"
 DEFAULT_HEADER_STATUS = "Status Rerun"
 DEFAULT_SKIP_EMPTY_STATUS = True
+DEFAULT_DELAY = 0.2
 DEFAULT_BATCH_SIZE = 20
 
 PASS_STATUS_VALUES = [
@@ -283,8 +287,9 @@ def process_all_iterations(
 
         count = 0
         for row in data.get("dataRows", []):
-            raw_tc_id = row.get("data", {}).get("testCaseId")
-            plan_id = row.get("id")
+            row_data = row.get("data", {})
+            raw_tc_id = row_data.get("testCaseId")
+            plan_id = row_data.get("testPlanItemId") or row.get("id")
             if raw_tc_id and plan_id:
                 tc_id = clean_tc_id(str(raw_tc_id))
                 all_test_cases.setdefault(tc_id, []).append(str(plan_id))
@@ -307,16 +312,17 @@ def update_test_cases(
     base_url: str,
     tc_status_map: dict[str, str],
     csv_file: str,
-    batch_size: int = DEFAULT_BATCH_SIZE,
+    delay: float = DEFAULT_DELAY,
+    batch_size: int | None = None,
 ) -> None:
-    """Update status eksekusi di SquashTM dikelompokkan berdasarkan status (SUCCESS / FAILURE)."""
-    print_section("Step 3: Mengupdate Status di SquashTM")
+    """Update status eksekusi per execution & per step di SquashTM dikelompokkan per status."""
+    print_section("Step 3: Mengupdate Status per Execution & Step di SquashTM")
 
     if not os.path.exists(csv_file):
         print_error(f"File input CSV tidak ditemukan: {csv_file}")
         return
 
-    plan_ids_by_status: dict[str, list[str]] = {
+    plan_items_by_status: dict[str, list[tuple[str, str]]] = {
         "SUCCESS": [],
         "FAILURE": [],
     }
@@ -333,8 +339,12 @@ def update_test_cases(
                     if tc_id in tc_status_map:
                         matched_tc_ids.add(tc_id)
                         target_status = tc_status_map[tc_id]
-                        plan_ids = [pid.strip() for pid in plan_ids_str.split(",") if pid.strip()]
-                        plan_ids_by_status.setdefault(target_status, []).extend(plan_ids)
+                        for pid in plan_ids_str.split(","):
+                            clean_pid = pid.strip()
+                            if clean_pid:
+                                plan_items_by_status.setdefault(target_status, []).append(
+                                    (tc_id, clean_pid)
+                                )
     except Exception as e:
         print_error(f"Gagal membaca CSV: {e}")
         return
@@ -348,45 +358,53 @@ def update_test_cases(
             f"(contoh: {list(unmatched_tc_ids)[:10]})"
         )
 
-    total_plan_items = sum(len(ids) for ids in plan_ids_by_status.values())
+    total_plan_items = sum(len(items) for items in plan_items_by_status.values())
     if total_plan_items == 0:
         print_warn("Tidak ada Test Plan Item yang cocok untuk di-update.")
         return
 
-    for status, plan_ids in plan_ids_by_status.items():
-        if not plan_ids:
+    ok_count = 0
+    err_count = 0
+    total_steps_updated = 0
+
+    for status, items in plan_items_by_status.items():
+        if not items:
             print_info(f"Tidak ada item untuk di-update ke status '{status}'.")
             continue
 
-        total_batches = (len(plan_ids) + batch_size - 1) // batch_size
+        total = len(items)
         print_section(
-            f"Mengupdate {len(plan_ids)} item ke status '{status}' ({total_batches} batch)"
+            f"Mengupdate {total} item ke status '{status}' (per Execution & Step)"
         )
 
-        for i in range(0, len(plan_ids), batch_size):
-            batch = plan_ids[i : i + batch_size]
-            batch_num = i // batch_size + 1
-            ids_string = ",".join(batch)
-            refresh_xsrf(session)
-            url = f"{base_url}/backend/iteration/test-plan/{ids_string}/mass-update"
-            payload = {"executionStatus": status}
-
+        for idx, (tc_id, plan_id) in enumerate(items, start=1):
             try:
-                resp = session.post(url, json=payload, timeout=30)
-                if resp.status_code in [200, 204]:
-                    print(
-                        f"  [OK] Batch {batch_num}/{total_batches} updated to {status} ({len(batch)} items)."
-                    )
-                else:
-                    print_error(
-                        f"  [ERR] Batch {batch_num}/{total_batches} gagal. HTTP {resp.status_code}: {resp.text[:150]}"
-                    )
+                result = update_execution_detail(session, base_url, plan_id, status)
+                ok_count += 1
+                total_steps_updated += result["updated_steps_count"]
+                print(
+                    f"  [{idx}/{total}] [OK] TPI {plan_id} (TC {tc_id}) -> "
+                    f"Exec {result['exec_id']} "
+                    f"({result['updated_steps_count']}/{result['total_steps_count']} steps) = {status}"
+                )
             except Exception as e:
-                print_error(f"  [ERR] Batch {batch_num}/{total_batches} exception: {e}")
+                err_count += 1
+                print_error(
+                    f"  [{idx}/{total}] [ERR] Gagal update TPI {plan_id} (TC {tc_id}): {e}"
+                )
 
-            time.sleep(0.2)
+            if delay > 0 and idx < total:
+                time.sleep(delay)
 
-    print_success("Seluruh proses update selesai.")
+    print_section("Ringkasan Update Status (V2)")
+    print(f"  Total item diproses : {total_plan_items}")
+    print(f"  Berhasil            : {ok_count}")
+    print(f"  Gagal               : {err_count}")
+    print(f"  Total step diupdate : {total_steps_updated}")
+    if err_count == 0:
+        print_success("Seluruh proses update selesai.")
+    else:
+        print_warn(f"Proses update selesai dengan {err_count} item gagal.")
 
 
 def execute(
@@ -397,7 +415,8 @@ def execute(
     header_test_id: str = DEFAULT_HEADER_TEST_ID,
     header_status: str = DEFAULT_HEADER_STATUS,
     skip_empty_status: bool = DEFAULT_SKIP_EMPTY_STATUS,
-    batch_size: int = DEFAULT_BATCH_SIZE,
+    delay: float = DEFAULT_DELAY,
+    batch_size: int | None = None,
 ) -> int:
     """Jalankan alur Update Status Test Run Multi-Iteration V2."""
     ensure_data_dirs()
@@ -444,6 +463,7 @@ def execute(
             base_url,
             tc_status_map,
             csv_file,
+            delay=delay,
             batch_size=batch_size,
         )
         return 0
@@ -508,7 +528,7 @@ def run_interactive() -> int:
         "Skip baris yang kolom statusnya kosong / N/A? (Jika Tidak, akan dianggap FAILURE)",
         default=DEFAULT_SKIP_EMPTY_STATUS,
     )
-    batch_size = prompt_int("Masukkan ukuran Batch (Batch Size)", default=DEFAULT_BATCH_SIZE) or 20
+    delay = prompt_float("Jeda antar request update item (detik)", default=DEFAULT_DELAY)
 
     print_section("Konfirmasi Parameter")
     print(f"  Target Mode        : {'Campaign ID = ' + str(campaign_id) if campaign_id else 'Iteration IDs = ' + str(iteration_ids)}")
@@ -517,9 +537,9 @@ def run_interactive() -> int:
     print(f"  Header Kolom TC ID : {header_test_id}")
     print(f"  Header Kolom Status: {header_status}")
     print(f"  Skip Status Kosong : {skip_empty}")
-    print(f"  Batch Size         : {batch_size}")
+    print(f"  Delay antar Item   : {delay} detik")
 
-    if not prompt_bool("Lanjutkan proses mass-update status (V2)?", default=True):
+    if not prompt_bool("Lanjutkan proses update status per step (V2)?", default=True):
         print_warn("Proses dibatalkan oleh pengguna.")
         return 0
 
@@ -531,7 +551,7 @@ def run_interactive() -> int:
         header_test_id=header_test_id,
         header_status=header_status,
         skip_empty_status=skip_empty,
-        batch_size=batch_size,
+        delay=delay,
     )
 
 
@@ -540,7 +560,7 @@ def main() -> int:
         return run_interactive()
 
     parser = argparse.ArgumentParser(
-        description="Update SquashTM test run statuses across multiple iterations (V2 dynamic mapping)."
+        description="Update SquashTM test run statuses per execution & step across multiple iterations (V2 dynamic mapping)."
     )
     parser.add_argument("--spreadsheet", default=DEFAULT_SPREADSHEET_NAME, help="Spreadsheet name")
     parser.add_argument("--sheet-name", default=DEFAULT_SHEET_NAME, help="Worksheet tab name")
@@ -554,7 +574,8 @@ def main() -> int:
         default=DEFAULT_SKIP_EMPTY_STATUS,
         help="Skip rows with empty/N/A status",
     )
-    parser.add_argument("--batch-size", type=int, default=DEFAULT_BATCH_SIZE, help="Batch size")
+    parser.add_argument("--delay", type=float, default=DEFAULT_DELAY, help="Delay between item updates in seconds")
+    parser.add_argument("--batch-size", type=int, default=None, help=argparse.SUPPRESS)
     args = parser.parse_args()
 
     iter_ids: list[int] = []
@@ -571,6 +592,7 @@ def main() -> int:
         header_test_id=args.header_test_id,
         header_status=args.header_status,
         skip_empty_status=args.skip_empty_status,
+        delay=args.delay,
         batch_size=args.batch_size,
     )
 
