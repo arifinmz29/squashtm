@@ -37,6 +37,24 @@ def get_squash_workspace_url(base_url: str) -> str:
     return f"{clean}/squash"
 
 
+def get_squash_display_workspace_url(base_url: str | None = None) -> str:
+    """
+    Return base workspace URL for user-facing display/CSV links,
+    preferring `squashtm.host` from credential_tools.json and falling back to `base_url` / `url`.
+    """
+    host = ""
+    cfg_url = ""
+    try:
+        sq_cfg = get_squash_config()
+        host = str(sq_cfg.get("host") or "").strip().rstrip("/")
+        cfg_url = str(sq_cfg.get("url") or "").strip().rstrip("/")
+    except Exception:
+        pass
+
+    display_base = host or (base_url or "").strip().rstrip("/") or cfg_url
+    return get_squash_workspace_url(display_base)
+
+
 def refresh_xsrf(session: requests.Session) -> None:
     """Keep x-xsrf-token header in sync with current session cookies."""
     token = session.cookies.get("XSRF-TOKEN")

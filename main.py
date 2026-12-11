@@ -70,6 +70,7 @@ def check_credentials_and_connections() -> int:
 
     print_section("1. Ringkasan Konfigurasi di credential_tools.json")
     print(f"  [SquashTM] URL              : {sq.get('url') or '<KOSONG>'}")
+    print(f"  [SquashTM] Host             : {sq.get('host') or '<KOSONG>'}")
     print(f"  [SquashTM] Username         : {sq.get('username') or '<KOSONG>'}")
     print(f"  [SquashTM] Password         : {'********' if sq.get('password') else '<KOSONG>'}")
     print(f"  [Database] Host:Port/DB     : {db.get('host')}:{db.get('port')}/{db.get('dbname')}")

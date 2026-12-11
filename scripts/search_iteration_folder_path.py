@@ -52,12 +52,13 @@ from scripts.core.cli import (
 from scripts.core.config import CSV_DIR, ensure_data_dirs
 from scripts.core.squash_client import (
     cleanup_cookies,
+    get_squash_display_workspace_url,
     get_squash_session,
     get_squash_workspace_url,
     refresh_xsrf,
 )
 
-DEFAULT_LIBRARY_NAME = "Website"
+DEFAULT_LIBRARY_NAME = "Genesis"
 REST_PAGE_SIZE = 2000
 DETAIL_FETCH_WORKERS = 5
 TREE_BFS_BATCH_SIZE = 100
@@ -266,7 +267,8 @@ def _search_via_rest_api(
     refresh_xsrf(session)
     query_lower = folder_query.strip().lower()
     target_ids = set(target_libraries.keys())
-    workspace_url = get_squash_workspace_url(base_url)
+    api_workspace_url = get_squash_workspace_url(base_url)
+    display_workspace_url = get_squash_display_workspace_url(base_url)
 
     print_info("Mengambil indeks seluruh iteration folder dari SquashTM REST API...")
     matched_stubs: list[dict[str, Any]] = []
@@ -360,7 +362,7 @@ def _search_via_rest_api(
             view_path, view_err = _fetch_path_via_folder_view(
                 worker_sess,
                 base_url,
-                workspace_url,
+                api_workspace_url,
                 fid,
                 stub["folder_name"],
             )
@@ -377,7 +379,7 @@ def _search_via_rest_api(
             "folder_id": fid,
             "folder_name": stub["folder_name"],
             "folder_path": path_val,
-            "folder_url": _build_folder_url(workspace_url, fid),
+            "folder_url": _build_folder_url(display_workspace_url, fid),
         }
 
     if len(matched_stubs) <= 15:
@@ -438,7 +440,7 @@ def _search_via_tree_bfs(
     """
     refresh_xsrf(session)
     query_lower = folder_query.strip().lower()
-    workspace_url = get_squash_workspace_url(base_url)
+    display_workspace_url = get_squash_display_workspace_url(base_url)
     results: list[dict[str, Any]] = []
 
     for lib_id, lib_name in target_libraries.items():
@@ -535,7 +537,7 @@ def _search_via_tree_bfs(
                         "folder_id": fid,
                         "folder_name": fname,
                         "folder_path": _reconstruct_path(rid),
-                        "folder_url": _build_folder_url(workspace_url, fid),
+                        "folder_url": _build_folder_url(display_workspace_url, fid),
                     }
                 )
 
@@ -732,7 +734,7 @@ def run_interactive() -> int:
             ("All", "Cari di semua Library"),
             ("Custom", "Input nama / ID / URL library lainnya secara manual"),
         ],
-        default_index=3,
+        default_index=1,
     )
     if lib_choice == "Custom":
         library_name = prompt_text(

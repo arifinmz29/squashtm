@@ -90,6 +90,7 @@ Seluruh kredensial (**SquashTM**, **Database PostgreSQL Reporting**, dan **Googl
    {
      "squashtm": {
        "url": "SQUASHTM_URL",
+       "host": "SQUASHTM_HOST",
        "username": "YOUR_SQUASHTM_USERNAME",
        "password": "YOUR_SQUASHTM_PASSWORD",
        "dimension_type_default": ""

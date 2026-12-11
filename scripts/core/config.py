@@ -52,12 +52,14 @@ def get_squash_config() -> dict[str, str]:
     creds = load_credentials()
     sq = creds.get("squashtm", {})
     url = str(sq.get("url") or "").strip().rstrip("/")
+    host = str(sq.get("host") or "").strip().rstrip("/")
     username = str(sq.get("username") or "").strip()
     password = str(sq.get("password") or "").strip()
     dimension_type_default = str(sq.get("dimension_type_default") or "").strip()
 
     return {
         "url": url,
+        "host": host,
         "username": username,
         "password": password,
         "dimension_type_default": dimension_type_default,
