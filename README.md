@@ -28,7 +28,8 @@ squashtm/
 │   ├── update_status_test_run_sqtm_multi.py      # [Fitur 5] Mass-Update Status Test Run V1 (Single Status)
 │   ├── update_status_test_run_sqtm_multi_v2.py   # [Fitur 6] Mass-Update Status Test Run V2 (Dynamic Mapping)
 │   ├── search_folder_path.py                     # [Fitur 7] Cari Path Lengkap Folder hingga Sub-Folder Terdalam
-│   └── search_iteration_folder_path.py           # [Fitur 8] Cari Path Lengkap Iteration Folder hingga Sub-Folder Terdalam
+│   ├── search_iteration_folder_path.py           # [Fitur 8] Cari Path Lengkap Iteration Folder hingga Sub-Folder Terdalam
+│   └── create_campaign_iteration.py              # [Fitur 9] Buat Campaign & Iteration dari Struktur Folder Test Case EPIC
 └── data_files/
     ├── csv/                                      # Input/Output file CSV & laporan eksekusi
     ├── json/                                     # File JSON sementara (mis. folder_tree.json)
@@ -130,12 +131,12 @@ Jalankan `main.py` dari root folder repository:
 python3 main.py
 ```
 
-Anda akan disajikan menu interaktif bernomor (`1` s/d `9`, atau `0` untuk keluar):
+Anda akan disajikan menu interaktif bernomor (`1` s/d `10`, atau `0` untuk keluar):
 - Pilih nomor fitur yang diinginkan.
 - Aplikasi akan menanyakan variabel/parameter yang diperlukan satu per satu.
 - Setiap prompt memiliki **nilai default** di dalam tanda kurung siku `[...]`. Tekan **Enter** jika ingin langsung menggunakan nilai default tersebut.
 - Sebelum mengeksekusi perubahan, aplikasi akan menampilkan **Konfirmasi Parameter**.
-- Anda dapat memilih menu **`[9] Cek Credential & Test Koneksi`** kapan saja untuk memverifikasi apakah login SquashTM, koneksi PostgreSQL, dan autentikasi Google Sheets sudah berfungsi dengan baik.
+- Anda dapat memilih menu **`[10] Cek Credential & Test Koneksi`** kapan saja untuk memverifikasi apakah login SquashTM, koneksi PostgreSQL, dan autentikasi Google Sheets sudah berfungsi dengan baik.
 
 ### Mode 2: Menjalankan Modul Secara Terpisah (Interaktif maupun Argumen CLI)
 Setiap file di dalam folder `scripts/` tetap dapat dijalankan secara mandiri:
@@ -308,4 +309,32 @@ Mencari path lengkap folder Campaign/Iteration di SquashTM hingga sub-folder pal
   # Cari menggunakan URL campaign library SquashTM atau di semua library ("All")
   python3 scripts/search_iteration_folder_path.py -l "https://synthesis.thelionparcel.com/squash/campaign-workspace/campaign-library/1" -f "CORB-1759"
   python3 scripts/search_iteration_folder_path.py -l "All" -f "Release"
+  ```
+
+---
+
+### Fitur 9: Create Campaign & Iteration from Test Case Folder (`scripts/create_campaign_iteration.py`)
+Membuat Campaign dan Iteration secara otomatis di SquashTM berdasarkan struktur folder Test Case (`EPIC` → `STORY` → nested folder Task QA `[QA]`), sekaligus memasukkan seluruh Test Case yang tidak berstatus `OBSOLETE` ke masing-masing Iteration yang sesuai.
+
+- **Aturan Struktur & Pembuatan**:
+  - **Folder EPIC**: Folder test case utama yang diberikan user.
+  - **Folder STORY** (sub-folder langsung di bawah EPIC): Dibuatkan **Campaign** baru dengan nama sama (atau memakai Campaign yang sudah ada jika namanya cocok).
+  - **Folder Task QA** (sub-folder nested di bawah STORY yang mengandung tag `[QA]`): Dibuatkan **Iteration** baru di bawah Campaign terkait (atau memakai Iteration yang sudah ada jika namanya cocok).
+  - **Test Case Non-Obsolete**: Seluruh test case di dalam folder Task QA yang statusnya bukan `OBSOLETE` dimasukkan ke Iteration test plan (item yang sudah ada di Iteration dilewati agar tidak duplikat).
+- **Variabel Interaktif**:
+  - **URL / ID Folder Test Case EPIC**: Contoh `https://synthesis.thelionparcel.com/squash/test-case-workspace/test-case-folder/303600/content?anchor=dashboard` atau `303600`.
+  - **URL / ID Folder Execution Tujuan**: Contoh `https://synthesis.thelionparcel.com/squash/campaign-workspace/campaign-folder/62171/content?anchor=dashboard` atau `62171`.
+  - **Tag Folder Task QA**: Penanda folder Task QA (default: `[QA]`).
+  - **Dry-Run Mode**: Jika `Ya`, hanya menampilkan rencana struktur & jumlah test case tanpa membuat Campaign/Iteration.
+- **Output Laporan**: `data_files/csv/create_campaign_iteration_{epic_folder_id}_{timestamp}.csv`
+- **Contoh Eksekusi via CLI Flags**:
+  ```bash
+  # Simulasi (Dry-Run)
+  python3 scripts/create_campaign_iteration.py \
+    -e "https://synthesis.thelionparcel.com/squash/test-case-workspace/test-case-folder/303600/content?anchor=dashboard" \
+    -x "https://synthesis.thelionparcel.com/squash/campaign-workspace/campaign-folder/62171/content?anchor=dashboard" \
+    --dry-run
+
+  # Eksekusi langsung tanpa prompt konfirmasi
+  python3 scripts/create_campaign_iteration.py -e 303600 -x 62171 -y
   ```

@@ -14,6 +14,7 @@ if PROJECT_ROOT not in sys.path:
     sys.path.insert(0, PROJECT_ROOT)
 
 from scripts import (
+    create_campaign_iteration,
     delete_from_testrun_by_testcaseid,
     export_test_cases_by_folder,
     manual_regression_preparation,
@@ -102,7 +103,7 @@ def show_main_menu() -> str:
     """Menampilkan menu utama interaktif dan mengembalikan pilihan user."""
     print_banner(
         "SQUASHTM & REGRESSION AUTOMATION CLI",
-        "Pilih fitur yang ingin dijalankan (gunakan angka 1-9 atau 0 untuk keluar)",
+        "Pilih fitur yang ingin dijalankan (gunakan angka 1-10 atau 0 untuk keluar)",
     )
 
     menu_items = [
@@ -148,6 +149,11 @@ def show_main_menu() -> str:
         ),
         (
             "9",
+            "Create Campaign & Iteration from Test Case Folder",
+            "Buat Campaign (STORY) & Iteration ([QA]) + isi test case non-obsolete dari folder EPIC",
+        ),
+        (
+            "10",
             "Cek Credential & Test Koneksi",
             "Verifikasi konfigurasi credential_tools.json (SquashTM, DB, Google Sheets)",
         ),
@@ -170,10 +176,10 @@ def show_main_menu() -> str:
 
     print()
     while True:
-        choice = input(f"{Color.BOLD}Masukkan pilihan menu [0-9]: {Color.RESET}").strip()
+        choice = input(f"{Color.BOLD}Masukkan pilihan menu [0-10]: {Color.RESET}").strip()
         if choice in {item[0] for item in menu_items}:
             return choice
-        print_warn("Pilihan tidak valid. Silakan masukkan angka 0 sampai 9.")
+        print_warn("Pilihan tidak valid. Silakan masukkan angka 0 sampai 10.")
 
 
 def main() -> int:
@@ -188,7 +194,8 @@ def main() -> int:
         "6": update_status_test_run_sqtm_multi_v2.run_interactive,
         "7": search_folder_path.run_interactive,
         "8": search_iteration_folder_path.run_interactive,
-        "9": check_credentials_and_connections,
+        "9": create_campaign_iteration.run_interactive,
+        "10": check_credentials_and_connections,
     }
 
     try:
